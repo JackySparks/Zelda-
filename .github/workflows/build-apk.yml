@@ -1,0 +1,29 @@
+name: Build cheat APK
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mine
+      - uses: actions/checkout@v4
+        with:
+          repository: saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond
+          ref: v3.1.1
+          path: game
+      - name: Add the cheats
+        run: git -C game apply ../mine/cheats.patch
+      - name: Build
+        working-directory: game
+        run: python3 platforms/build.py android --version 3.1.1
+      - name: Sign
+        working-directory: game
+        run: |
+          keytool -genkeypair -keystore /tmp/key.jks -storepass android -keypass android -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname CN=cheats
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" sign --ks /tmp/key.jks --ks-pass pass:android --out ../zelda-cheats.apk dist/*-Android-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zelda-cheats-apk
+          path: zelda-cheats.apk
