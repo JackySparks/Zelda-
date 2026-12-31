@@ -1,0 +1,231 @@
+diff --git a/game/objects/oHUD/Step_2.gml b/game/objects/oHUD/Step_2.gml
+index aa6a02f..2b605cd 100644
+--- a/game/objects/oHUD/Step_2.gml
++++ b/game/objects/oHUD/Step_2.gml
+@@ -104,6 +104,11 @@ if(AddMagic > 0){
+ 
+ }
+ 
++if(NovaAssist_On(NovaAssist.Magic) && instance_exists(oLink)){
++	AddMagic = 0;
++	global.Inventory.ItemData[ItemClass.Magic].Amount = MAGICAMOUNT_MAX;
++}
++
+ if(NovaAssist_On(NovaAssist.Rupees)){
+ 	AddRupees = 0;
+ 	global.Inventory.ItemData[ItemClass.Rupee].Amount = NovaRupeeMax();
+diff --git a/game/scripts/NovaAssist.gml b/game/scripts/NovaAssist.gml
+index bd97980..98e7ac9 100644
+--- a/game/scripts/NovaAssist.gml
++++ b/game/scripts/NovaAssist.gml
+@@ -3,21 +3,24 @@
+ 
+ enum NovaAssist{
+ 	Hearts, //Link doesn't lose hearts
+-	Rupees  //the wallet is always full
++	Rupees, //the wallet is always full
++	Bombs,  //using a bomb does not use it up
++	Arrows, //the same for arrows
++	Magic   //the meter is always full
+ }
+ 
+-global.NovaAssists = [false, false];
++global.NovaAssists = [false, false, false, false, false];
+ global.NovaAssistPlayer = -1; //whose assists are in global.NovaAssists
+ 
+ function NovaAssist_Key(Assist, Player){
+-	return "Player" + string(Player) + (Assist == NovaAssist.Hearts ? "Hearts" : "Rupees");
++	return "Player" + string(Player) + ["Hearts", "Rupees", "Bombs", "Arrows", "Magic"][Assist];
+ }
+ 
+ function NovaAssist_On(Assist){
+ 
+ 	if(global.NovaAssistPlayer != global.UserIndex){
+ 		ini_open("nova-menu.ini");
+-		for(var i = 0; i < 2; i++) global.NovaAssists[i] = (ini_read_real("Assist", NovaAssist_Key(i, global.UserIndex), 0) == 1);
++		for(var i = 0; i < 5; i++) global.NovaAssists[i] = (ini_read_real("Assist", NovaAssist_Key(i, global.UserIndex), 0) == 1);
+ 		ini_close();
+ 		global.NovaAssistPlayer = global.UserIndex;
+ 	}
+@@ -37,12 +40,17 @@ function NovaAssist_Set(Assist, On){
+ 
+ }
+ 
++//Whether this thing is not used up
++function NovaAssist_Keeps(Class){
++	return (Class == ItemClass.Bombs && NovaAssist_On(NovaAssist.Bombs))
++		|| (Class == ItemClass.Arrows && NovaAssist_On(NovaAssist.Arrows));
++}
++
+ //When a player is deleted
+ function NovaAssist_Forget(Player){
+ 
+ 	ini_open("nova-menu.ini");
+-	ini_key_delete("Assist", NovaAssist_Key(NovaAssist.Hearts, Player));
+-	ini_key_delete("Assist", NovaAssist_Key(NovaAssist.Rupees, Player));
++	for(var i = 0; i < 5; i++) ini_key_delete("Assist", NovaAssist_Key(i, Player));
+ 	ini_close();
+ 	global.NovaAssistPlayer = -1;
+ 
+diff --git a/game/scripts/NovaOptionPictures.gml b/game/scripts/NovaOptionPictures.gml
+index 8240455..0f9eec4 100644
+--- a/game/scripts/NovaOptionPictures.gml
++++ b/game/scripts/NovaOptionPictures.gml
+@@ -417,6 +417,12 @@ function NovaOptions_DrawOnStage(row, px, py, height) {
+         case "assist_rupees":
+             for (var i = 0; i < 3; i++) NovaOptions_DrawThing(sItem_Rupee, i, px - 26 + i * 26, py + (i == 1 ? 5 : -2), 2, value ? c_white : #70667E);
+             break;
++        case "assist_bombs":
++        case "assist_arrows":
++        case "assist_magic":
++            var thing = row == "assist_bombs" ? sHUD_Icon_Bombs : (row == "assist_arrows" ? sHUD_Icon_Arrows : sItem_Rupee);
++            NovaOptions_DrawThing(thing, 0, px, py, 3, value ? c_white : #70667E);
++            break;
+         case "check_updates":
+         case "updates": NovaOptions_DrawThing(sItem_Treasure, 0, px, py, 2.4); break;
+         case "credits":
+diff --git a/game/scripts/NovaOptions.gml b/game/scripts/NovaOptions.gml
+index dbe2e8c..e881287 100644
+--- a/game/scripts/NovaOptions.gml
++++ b/game/scripts/NovaOptions.gml
+@@ -183,7 +183,7 @@ function NovaOption_Rows(tab, complete = false, title = false) {
+             if (complete || NovaHands_OptionShown()) array_push(rows, "right_stick");
+             if (complete || (global.NovaHDView && global.NovaCamera == 1 && NovaThird_Fits() && !NovaThird_IsForTwo())) array_push(rows, "look_speed", "look_invert");
+             return NovaTouch_There() || complete ? array_concat(["touch_way", "touch_size", "touch_clear", "touch_layout"], rows) : rows;
+-        case "accessibility": return ["between", "shaking", "flashes", "fire", "dark", "assist_hearts", "assist_rupees"];
++        case "accessibility": return ["between", "shaking", "flashes", "fire", "dark", "assist_hearts", "assist_rupees", "assist_bombs", "assist_arrows", "assist_magic"];
+         case "about": return ["updates", "credits"];
+     }
+     return [];
+@@ -258,6 +258,9 @@ function NovaOption_Info(row) {
+         case "dark": return {label: Say("options.dark"), kind: "volume", fallback: 0, help: Say("options.dark.help")};
+         case "assist_hearts": return {label: Say("options.assist_hearts"), kind: "toggle", fallback: 0, help: Say("options.assist_hearts.help")};
+         case "assist_rupees": return {label: Say("options.assist_rupees"), kind: "toggle", fallback: 0, help: Say("options.assist_rupees.help")};
++        case "assist_bombs": return {label: Say("options.assist_bombs"), kind: "toggle", fallback: 0, help: Say("options.assist_bombs.help")};
++        case "assist_arrows": return {label: Say("options.assist_arrows"), kind: "toggle", fallback: 0, help: Say("options.assist_arrows.help")};
++        case "assist_magic": return {label: Say("options.assist_magic"), kind: "toggle", fallback: 0, help: Say("options.assist_magic.help")};
+         case "updates": return {label: Say("options.updates"), kind: "link", fallback: 0, help: Say("options.updates.help")};
+         case "credits": return {label: Say("options.credits"), kind: "link", fallback: 0, help: Say("options.credits.help")};
+     }
+@@ -307,6 +310,9 @@ function NovaOption_Get(row) {
+         case "dark": return global.NovaDarkRooms;
+         case "assist_hearts": return NovaAssist_On(NovaAssist.Hearts) ? 1 : 0;
+         case "assist_rupees": return NovaAssist_On(NovaAssist.Rupees) ? 1 : 0;
++        case "assist_bombs": return NovaAssist_On(NovaAssist.Bombs) ? 1 : 0;
++        case "assist_arrows": return NovaAssist_On(NovaAssist.Arrows) ? 1 : 0;
++        case "assist_magic": return NovaAssist_On(NovaAssist.Magic) ? 1 : 0;
+     }
+     return 0;
+ }
+@@ -449,6 +455,9 @@ function NovaOption_Set(row, value) {
+             break;
+         case "assist_hearts": NovaAssist_Set(NovaAssist.Hearts, value == 1); break;
+         case "assist_rupees": NovaAssist_Set(NovaAssist.Rupees, value == 1); break;
++        case "assist_bombs": NovaAssist_Set(NovaAssist.Bombs, value == 1); break;
++        case "assist_arrows": NovaAssist_Set(NovaAssist.Arrows, value == 1); break;
++        case "assist_magic": NovaAssist_Set(NovaAssist.Magic, value == 1); break;
+     }
+ }
+ 
+diff --git a/game/scripts/NovaTell.gml b/game/scripts/NovaTell.gml
+index 11825a0..30273a8 100644
+--- a/game/scripts/NovaTell.gml
++++ b/game/scripts/NovaTell.gml
+@@ -278,7 +278,8 @@ function NovaTell_Victory() {
+     if (!NovaTell_On()) return;
+     var values = NovaChallenges_Join(global.ChallengeOptions, global.Challenges);
+     NovaTell_Event("victory", {hero: NovaTell_Word(global.NovaCharacterNames[global.LinkCharacterIndex]), challenges: NovaTell_Preset(values), level: NovaChallenges_Level(values),
+-        minutes: NovaTell_Minutes(global.Time_PlayingTotalEnd), helped: NovaAssist_On(NovaAssist.Hearts) || NovaAssist_On(NovaAssist.Rupees)});
++        minutes: NovaTell_Minutes(global.Time_PlayingTotalEnd), helped: NovaAssist_On(NovaAssist.Hearts) || NovaAssist_On(NovaAssist.Rupees)
++            || NovaAssist_On(NovaAssist.Bombs) || NovaAssist_On(NovaAssist.Arrows) || NovaAssist_On(NovaAssist.Magic)});
+ }
+ 
+ // The Save Tent is left. where: "on" to the next floor, "title" or "desktop"
+diff --git a/game/scripts/__Inventory.gml b/game/scripts/__Inventory.gml
+index e176d45..0612ad7 100644
+--- a/game/scripts/__Inventory.gml
++++ b/game/scripts/__Inventory.gml
+@@ -521,6 +521,9 @@ function Inventory_Add(_ItemClass, _ItemIndex, _Amount = 1, _Slot = [-1, -1]){
+ 
+ 	if(_ItemClass == -1) return false;
+ 
++	//infinite bombs and arrows: taking one away changes nothing
++	if(_Amount < 0 && NovaAssist_Keeps(_ItemClass)) return true;
++
+ 	//no slot is given, find available slot
+ 	if(_Slot[0] == -1 || _Slot[1] == -1){
+ 		_Slot = Inventory_FindAvailableSlot(_ItemClass, _ItemIndex, _Amount);
+diff --git a/game/scripts/__Items.gml b/game/scripts/__Items.gml
+index 1ed32d8..ef2004b 100644
+--- a/game/scripts/__Items.gml
++++ b/game/scripts/__Items.gml
+@@ -1178,6 +1178,8 @@ function Item_Consume(_ItemClass, _ItemIndex = 0, _Amount = 1){
+ 
+ 	var ItemConsumed = true;
+ 
++	if(_Amount < 0 && NovaAssist_Keeps(_ItemClass)) return true;
++
+ 	switch(_ItemClass){
+ 
+ 		case ItemClass.Rupee:
+diff --git a/game/text/en/options.po b/game/text/en/options.po
+index 5f5dfae..0223180 100644
+--- a/game/text/en/options.po
++++ b/game/text/en/options.po
+@@ -662,6 +662,30 @@ msgid "Infinite rupees"
+ msgctxt "options.assist_rupees.help"
+ msgid "Your wallet stays full. Turning this off keeps the rupees. Saved for this player."
+ 
++msgctxt "options.assist_bombs"
++msgid "Infinite bombs"
++msgstr ""
++
++msgctxt "options.assist_bombs.help"
++msgid "Using a bomb does not use it up. You need at least one. Saved for this player."
++msgstr ""
++
++msgctxt "options.assist_arrows"
++msgid "Infinite arrows"
++msgstr ""
++
++msgctxt "options.assist_arrows.help"
++msgid "Shooting does not use up arrows. You need at least one. Saved for this player."
++msgstr ""
++
++msgctxt "options.assist_magic"
++msgid "Infinite magic"
++msgstr ""
++
++msgctxt "options.assist_magic.help"
++msgid "Your magic meter stays full. Saved for this player."
++msgstr ""
++
+ msgctxt "options.updates"
+ msgid "Updates"
+ 
+diff --git a/game/text/en/space.txt b/game/text/en/space.txt
+index 6068f2d..f9490ea 100644
+--- a/game/text/en/space.txt
++++ b/game/text/en/space.txt
+@@ -22,7 +22,7 @@ options.between, options.language, options.hd2d_quality, options.smooth_motion,
+ options.hd2d_blur, options.music, options.sfx, options.vibration, options.touch_size, options.touch_clear, options.look_speed, options.shaking, options.flashes, options.dark = 95
+ options.fire = 117
+ options.motion, options.light, options.play = 180
+-options.item_messages, options.skip_title, options.seasons, options.lantern, options.app_list, options.hd2d, options.crt, options.square_pixels, options.integer_scale, options.gore, options.run_timer, options.full_screen, options.assist_hearts, options.assist_rupees, options.look_invert = 140
++options.item_messages, options.skip_title, options.seasons, options.lantern, options.app_list, options.hd2d, options.crt, options.square_pixels, options.integer_scale, options.gore, options.run_timer, options.full_screen, options.assist_hearts, options.assist_rupees, options.assist_bombs, options.assist_arrows, options.assist_magic, options.look_invert = 140
+ options.touch_layout, options.gamepad, options.keyboard, options.updates, options.statistics, options.credits, options.benchmark = 113
+ options.device.default, options.device.custom, options.hdr_white.custom, options.hdr_white.automatic = 60
+ options.hdr_page.automatic, options.hdr_white.nits = 148
+diff --git a/platforms/apk/make.sh b/platforms/apk/make.sh
+index 2c18c3a..017c4dd 100644
+--- a/platforms/apk/make.sh
++++ b/platforms/apk/make.sh
+@@ -15,7 +15,7 @@ cp /source/engine/android/*.java java
+ cp $here/recompa.json assets
+ aapt2 compile --dir $here/res -o res.zip
+ aapt2 compile --dir res -o languages.zip
+-aapt2 link res.zip languages.zip --version-name $1 --version-code $2 --manifest $here/AndroidManifest.xml -I $android -A assets -0 pack -o whole.apk
++aapt2 link res.zip languages.zip --version-name $1 --version-code $2 --rename-manifest-package io.github.saschb2b.beyond.cheats --manifest $here/AndroidManifest.xml -I $android -A assets -0 pack -o whole.apk
+ javac --release 8 -nowarn -Xlint:-options -encoding UTF-8 -cp $android -d classes $(find java -name '*.java')
+ d8 --release --lib $android --min-api 24 --output . $(find classes -name '*.class')
+ touch -d 2026-01-01T00:00:00Z classes.dex lib/*/*.so
